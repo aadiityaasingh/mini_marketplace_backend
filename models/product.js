@@ -38,6 +38,9 @@ const productSchema = new mongoose.Schema(
         "clothing",
         "furniture",
         "sports",
+        "cycles",
+        "stationery",
+        "lab-equipment",
         "other",
       ],
     },
@@ -82,6 +85,16 @@ const productSchema = new mongoose.Schema(
       trim: true,
       maxlength: [100, "Location cannot exceed 100 characters"],
     },
+    isFeatured: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    viewsCount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
   },
   {
     timestamps: true,
@@ -90,6 +103,11 @@ const productSchema = new mongoose.Schema(
 
 // Helps with common marketplace queries.
 productSchema.index({ status: 1, category: 1, createdAt: -1 });
+productSchema.index({ status: 1, isFeatured: 1, createdAt: -1 });
+productSchema.index({ status: 1, price: 1 });
+productSchema.index({ seller: 1, status: 1 });
+productSchema.index({ status: 1, viewsCount: -1 });
+productSchema.index({ title: "text", description: "text" });
 
 const Product = mongoose.model("Product", productSchema);
 

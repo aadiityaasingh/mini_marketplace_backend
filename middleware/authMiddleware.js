@@ -1,7 +1,7 @@
-
 import jwt from "jsonwebtoken";
+import User from "../models/user.js";
 
-export const protect = (req, res, next) => {
+export const protect = async (req, res, next) => {
   try {
     // 1. Read the Authorization header
     const authHeader = req.headers.authorization;
@@ -29,13 +29,39 @@ export const protect = (req, res, next) => {
       audience: "mit-mini-market-users",
     });
 
-    // 4. Attach authenticated identity to request
+    if (!decoded.userId) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid token payload.",
+      });
+    }
+
+    // 4. Check user in database for status and real-time role
+    const user = await User.findById(decoded.userId).select("role isBanned banReason name email");
+
+    if (!user) {
+      return res.status(401).json({
+        success: false,
+        message: "User account no longer exists.",
+      });
+    }
+
+    if (user.isBanned) {
+      return res.status(403).json({
+        success: false,
+        message: `Your account has been suspended by administration. Reason: ${user.banReason || "Policy violation"}.`,
+      });
+    }
+
+    // 5. Attach authenticated identity to request
     req.user = {
-      id: decoded.userId,
-      role: decoded.role,
+      id: user._id.toString(),
+      _id: user._id,
+      role: user.role,
+      name: user.name,
+      email: user.email,
     };
 
-    // 5. Continue to the next middleware or controller
     next();
   } catch (error) {
     return res.status(401).json({

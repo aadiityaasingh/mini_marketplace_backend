@@ -1,7 +1,24 @@
-
 import bcrypt from "bcrypt";
 import User from "../models/user.js";
 import jwt from "jsonwebtoken";
+
+const formatUserPayload = (user) => ({
+  id: user._id,
+  _id: user._id,
+  name: user.name,
+  email: user.email,
+  role: user.role,
+  avatar: user.avatar || "",
+  bio: user.bio || "",
+  department: user.department || "",
+  year: user.year || "",
+  hostel: user.hostel || "",
+  roomNo: user.roomNo || "",
+  phone: user.phone || "",
+  whatsapp: user.whatsapp || "",
+  instagram: user.instagram || "",
+  preferredContactMethod: user.preferredContactMethod || "chat",
+});
 
 export const registerUser = async (req, res) => {
   try {
@@ -52,15 +69,9 @@ export const registerUser = async (req, res) => {
     return res.status(201).json({
       success: true,
       message: "Registration successful",
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-      },
+      user: formatUserPayload(user),
     });
   } catch (error) {
-    // Handle duplicate-email race conditions
     if (error.code === 11000) {
       return res.status(409).json({
         success: false,
@@ -68,7 +79,6 @@ export const registerUser = async (req, res) => {
       });
     }
 
-    // Handle Mongoose validation errors
     if (error.name === "ValidationError") {
       return res.status(400).json({
         success: false,
@@ -89,7 +99,6 @@ export const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    // 1. Validate input
     if (!email?.trim() || !password) {
       return res.status(400).json({
         success: false,
@@ -97,12 +106,10 @@ export const loginUser = async (req, res) => {
       });
     }
 
-    // 2. Find user and explicitly include password hash
     const user = await User.findOne({
       email: email.trim().toLowerCase(),
     }).select("+password");
 
-    // Use the same response for unknown email and wrong password
     if (!user) {
       return res.status(401).json({
         success: false,
@@ -110,7 +117,13 @@ export const loginUser = async (req, res) => {
       });
     }
 
-    // 3. Compare entered password with stored hash
+    if (user.isBanned) {
+      return res.status(403).json({
+        success: false,
+        message: `Your account has been suspended by administration. Reason: ${user.banReason || "Policy violation"}.`,
+      });
+    }
+
     const isPasswordValid = await bcrypt.compare(
       password,
       user.password
@@ -123,7 +136,6 @@ export const loginUser = async (req, res) => {
       });
     }
 
-    // 4. Generate JWT
     const token = jwt.sign(
       {
         userId: user._id.toString(),
@@ -137,17 +149,11 @@ export const loginUser = async (req, res) => {
       }
     );
 
-    // 5. Return token and safe user details
     return res.status(200).json({
       success: true,
       message: "Login successful",
       token,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-      },
+      user: formatUserPayload(user),
     });
   } catch (error) {
     console.error("Login error:", error);

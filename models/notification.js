@@ -16,7 +16,15 @@ const notificationSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ["new_message", "listing_update", "system"],
+      enum: [
+        "new_message",
+        "listing_update",
+        "purchase_request",
+        "request_accepted",
+        "request_rejected",
+        "request_completed",
+        "system",
+      ],
       required: true,
     },
     title: {
@@ -43,6 +51,11 @@ const notificationSchema = new mongoose.Schema(
     relatedMessage: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Message",
+      default: null,
+    },
+    relatedRequest: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "PurchaseRequest",
       default: null,
     },
     isRead: {

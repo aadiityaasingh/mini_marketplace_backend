@@ -33,6 +33,8 @@ const conversationSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+conversationSchema.index({ buyer: 1, lastMessageAt: -1 });
+conversationSchema.index({ seller: 1, lastMessageAt: -1 });
 conversationSchema.index(
   { product: 1, buyer: 1, seller: 1 },
   { unique: true }

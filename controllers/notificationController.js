@@ -1,4 +1,3 @@
-
 import mongoose from "mongoose";
 import Notification from "../models/notification.js";
 
@@ -12,7 +11,7 @@ export const getNotifications = async (req, res) => {
     const notifications = await Notification.find({
       recipient: userId,
     })
-      .populate("sender", "name")
+      .populate("sender", "name avatar")
       .sort({ createdAt: -1 })
       .limit(50)
       .lean();
@@ -118,6 +117,25 @@ export const markAllNotificationsAsRead = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Unable to mark notifications as read.",
+    });
+  }
+};
+
+// DELETE /api/notifications/clear-all
+export const clearAllNotifications = async (req, res) => {
+  try {
+    const userId = getUserId(req);
+    await Notification.deleteMany({ recipient: userId });
+
+    return res.status(200).json({
+      success: true,
+      message: "All notifications cleared.",
+    });
+  } catch (error) {
+    console.error("Clear all notifications error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to clear notifications.",
     });
   }
 };

@@ -1,11 +1,6 @@
-
 import "dotenv/config";
-
-
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
-import Conversation from "./models/conversation.js";
-
 import express from "express";
 import http from "http";
 import cors from "cors";
@@ -14,6 +9,8 @@ import morgan from "morgan";
 import { Server } from "socket.io";
 
 import connectDB from "./config/db.js";
+import Conversation from "./models/conversation.js";
+import logger from "./utils/logger.js";
 
 import authRoutes from "./routes/authRoutes.js";
 import userRoutes from "./routes/userRoutes.js";
@@ -22,16 +19,52 @@ import uploadRoutes from "./routes/uploadRoutes.js";
 import wishlistRoutes from "./routes/wishlistRoutes.js";
 import chatRoutes from "./routes/chatRoutes.js";
 import notificationRoutes from "./routes/notificationRoutes.js";
+import requestRoutes from "./routes/requestRoutes.js";
+import adminRoutes from "./routes/adminRoutes.js";
+import reportRoutes from "./routes/reportRoutes.js";
+
+import { sanitizeInput } from "./middleware/sanitizationMiddleware.js";
+import { apiLimiter } from "./middleware/rateLimiter.js";
+import { notFoundHandler, errorHandler } from "./middleware/errorMiddleware.js";
+
+// Catch early unhandled exceptions before server initializes
+process.on("uncaughtException", (err) => {
+  logger.error("UNCAUGHT EXCEPTION! Shutting down process...", err);
+  process.exit(1);
+});
 
 const app = express();
 
 // Create one HTTP server for Express and Socket.IO.
 const httpServer = http.createServer(app);
 
-// Initialize Socket.IO.
+// CORS configuration supporting local development and production client origins
+const allowedOrigins = [
+  process.env.CLIENT_URL,
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "http://localhost:3000",
+].filter(Boolean);
+
+const corsOptions = {
+  origin: (origin, callback) => {
+    // Allow non-browser requests (e.g. mobile apps, curl, server-to-server) or listed origins
+    if (!origin || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error(`CORS policy violation: Origin '${origin}' is not authorized.`));
+  },
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "X-Requested-With"],
+  maxAge: 86400,
+};
+
+// Initialize Socket.IO with origin whitelist
 const io = new Server(httpServer, {
   cors: {
-    origin: process.env.CLIENT_URL || "http://localhost:5173",
+    origin: allowedOrigins,
+    credentials: true,
     methods: ["GET", "POST", "PATCH", "DELETE"],
   },
 });
@@ -39,8 +72,7 @@ const io = new Server(httpServer, {
 // Make Socket.IO accessible inside Express controllers via req.app.get("io").
 app.set("io", io);
 
-
-/* Authenticate Socket.IO connections using the existing JWT. */
+/* Authenticate Socket.IO connections using JWT */
 io.use((socket, next) => {
   try {
     const token = socket.handshake.auth?.token;
@@ -69,10 +101,11 @@ io.use((socket, next) => {
   }
 });
 
-/* Allow authenticated users to join only their own conversations. */
+/* Allow authenticated users to join their rooms and conversations */
 io.on("connection", (socket) => {
-  console.log(`Socket connected: ${socket.id}`);
+  logger.info(`Socket connected: ${socket.id} (User: ${socket.data?.user?.id})`);
   socket.join(`user:${socket.data.user.id}`);
+  socket.join(String(socket.data.user.id));
 
   socket.on("join-conversation", async (conversationId, callback) => {
     const reply = typeof callback === "function" ? callback : () => {};
@@ -100,43 +133,47 @@ io.on("connection", (socket) => {
       }
 
       const room = `conversation:${conversation._id.toString()}`;
-
       await socket.join(room);
 
       reply({
         success: true,
-        message: "Joined conversation.",
+        message: "Joined conversation room.",
       });
     } catch (error) {
-      console.error("Join conversation error:", error);
-
+      logger.error("Join conversation error:", error);
       reply({
         success: false,
-        message: "Unable to join conversation.",
+        message: "Unable to join conversation room.",
       });
     }
   });
 
   socket.on("disconnect", () => {
-    console.log(`Socket disconnected: ${socket.id}`);
+    logger.info(`Socket disconnected: ${socket.id}`);
   });
 });
 
-
-// Middleware
-app.use(helmet());
-
-app.use(
-  cors({
-    origin: process.env.CLIENT_URL || "http://localhost:5173",
-    credentials: true,
-  })
-);
-
-app.use(express.json({ limit: "10kb" }));
+// Security & Parsing Middlewares
+app.use(helmet({ crossOriginResourcePolicy: false }));
+app.use(cors(corsOptions));
+app.use(express.json({ limit: "20kb" }));
+app.use(express.urlencoded({ extended: true, limit: "20kb" }));
+app.use(sanitizeInput);
 app.use(morgan("dev"));
 
-// API routes
+// Apply general API rate limiter to all API endpoints
+app.use("/api", apiLimiter);
+
+// API Health Check
+app.get("/api/health", (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: "MIT Mini Market API is running smoothly",
+    timestamp: new Date().toISOString(),
+  });
+});
+
+// Mount Resource Routes
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/products", productRoutes);
@@ -144,16 +181,17 @@ app.use("/api/uploads", uploadRoutes);
 app.use("/api/wishlist", wishlistRoutes);
 app.use("/api/chats", chatRoutes);
 app.use("/api/notifications", notificationRoutes);
+app.use("/api/requests", requestRoutes);
+app.use("/api/admin", adminRoutes);
+app.use("/api/reports", reportRoutes);
 
-// Health check
-app.get("/api/health", (req, res) => {
-  res.status(200).json({
-    success: true,
-    message: "MIT Mini Market API is running",
-  });
-});
+// Catch 404 for unhandled routes
+app.use(notFoundHandler);
 
-// Start the server after connecting to MongoDB.
+// Centralized Global Error Handler
+app.use(errorHandler);
+
+// Server Startup
 const PORT = process.env.PORT || 5000;
 
 const startServer = async () => {
@@ -161,13 +199,21 @@ const startServer = async () => {
     await connectDB();
 
     httpServer.listen(PORT, () => {
-      console.log(`Server running on http://localhost:${PORT}`);
-      console.log("Socket.IO is initialized.");
+      logger.info(`Server running on http://localhost:${PORT}`);
+      logger.info("Socket.IO initialized successfully.");
     });
   } catch (error) {
-    console.error("Server startup failed:", error.message);
+    logger.error("Server startup failed:", error);
     process.exit(1);
   }
 };
+
+// Handle unhandled Promise rejections
+process.on("unhandledRejection", (err) => {
+  logger.error("UNHANDLED REJECTION! Shutting down server...", err);
+  httpServer.close(() => {
+    process.exit(1);
+  });
+});
 
 startServer();

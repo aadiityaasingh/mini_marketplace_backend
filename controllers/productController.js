@@ -30,9 +30,7 @@ export const createProduct = async (req, res) => {
     }
 
 
-    const images = (req.files || [])
-      .map((file) => file.path)
-      .filter(Boolean);
+    const uploadedFiles = (req.files || []).map((file) => file.path).filter(Boolean); const bodyImages = Array.isArray(req.body.images) ? req.body.images : (req.body.images ? [req.body.images] : []); const images = uploadedFiles.length > 0 ? uploadedFiles : bodyImages;
 
 
     let productPrice = 0;
@@ -92,7 +90,9 @@ export const getAllProducts = async (req, res) => {
       category,
       listingType,
       condition,
+      location,
       minPrice,
+      isFeatured,
       maxPrice,
       sort = "newest",
     } = req.query;
@@ -123,12 +123,22 @@ export const getAllProducts = async (req, res) => {
       filter.$or = [
         { title: { $regex: escapedSearch, $options: "i" } },
         { description: { $regex: escapedSearch, $options: "i" } },
+        { location: { $regex: escapedSearch, $options: "i" } },
       ];
     }
 
-    if (category) filter.category = category;
-    if (listingType) filter.listingType = listingType;
-    if (condition) filter.condition = condition;
+    if (category && category !== "all") filter.category = category;
+    if (listingType && listingType !== "all") filter.listingType = listingType;
+    if (condition && condition !== "all") filter.condition = condition;
+
+    if (location && location.trim() && location !== "all") {
+      const escapedLoc = location.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      filter.location = { $regex: escapedLoc, $options: "i" };
+    }
+
+    if (isFeatured === "true" || isFeatured === true) {
+      filter.isFeatured = true;
+    }
 
     // Validate price filters.
     if (minPrice !== undefined || maxPrice !== undefined) {
@@ -158,21 +168,21 @@ export const getAllProducts = async (req, res) => {
       oldest: { createdAt: 1 },
       price_asc: { price: 1, createdAt: -1 },
       price_desc: { price: -1, createdAt: -1 },
+      popular: { viewsCount: -1, createdAt: -1 },
+      title_asc: { title: 1 },
     };
 
     if (!sortOptions[sort]) {
-      return res.status(400).json({
-        success: false,
-        message:
-          "Invalid sort option. Use newest, oldest, price_asc, or price_desc.",
-      });
+      sort = "newest";
     }
+
+
 
     const skip = (page - 1) * limit;
 
     const [products, totalProducts] = await Promise.all([
       Product.find(filter)
-        .populate("seller", "name")
+        .populate("seller", "name avatar department year hostel")
         .sort(sortOptions[sort])
         .skip(skip)
         .limit(limit)
@@ -217,7 +227,11 @@ export const getProductById = async (req, res) => {
     const product = await Product.findOne({
       _id: id,
       status: "active",
-    }).populate("seller", "name");
+    }).populate("seller", "name avatar department year hostel");
+
+    if (product) {
+      Product.findByIdAndUpdate(id, { $inc: { viewsCount: 1 } }).exec().catch(() => {});
+    }
 
     if (!product) {
       return res.status(404).json({
@@ -603,6 +617,170 @@ export const getMyProducts = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal server error.",
+    });
+  }
+};
+
+// @desc    Get all product categories with real-time active product count
+// @route   GET /api/products/categories
+// @access  Public
+export const getCategories = async (req, res) => {
+  try {
+    const counts = await Product.aggregate([
+      { $match: { status: "active" } },
+      { $group: { _id: "$category", count: { $sum: 1 } } },
+    ]);
+
+    const countMap = counts.reduce((acc, curr) => {
+      acc[curr._id] = curr.count;
+      return acc;
+    }, {});
+
+    const categoryDefinitions = [
+      { key: "books", label: "Books & Notes", icon: "📚", count: countMap["books"] || 0 },
+      { key: "electronics", label: "Electronics & Gadgets", icon: "💻", count: countMap["electronics"] || 0 },
+      { key: "hostel-essentials", label: "Hostel Essentials", icon: "🛏️", count: countMap["hostel-essentials"] || 0 },
+      { key: "cycles", label: "Cycles & Mobility", icon: "🚲", count: countMap["cycles"] || 0 },
+      { key: "stationery", label: "Stationery & Supplies", icon: "📐", count: countMap["stationery"] || 0 },
+      { key: "lab-equipment", label: "Lab Equipment", icon: "🔬", count: countMap["lab-equipment"] || 0 },
+      { key: "clothing", label: "Clothing & Merch", icon: "👕", count: countMap["clothing"] || 0 },
+      { key: "furniture", label: "Furniture & Storage", icon: "🛋️", count: countMap["furniture"] || 0 },
+      { key: "sports", label: "Sports & Fitness", icon: "⚽", count: countMap["sports"] || 0 },
+      { key: "other", label: "Other Essentials", icon: "📦", count: countMap["other"] || 0 },
+    ];
+
+    return res.status(200).json({
+      success: true,
+      categories: categoryDefinitions,
+    });
+  } catch (error) {
+    console.error("Get categories error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to load categories.",
+    });
+  }
+};
+
+// @desc    Get featured campus listings
+// @route   GET /api/products/featured
+// @access  Public
+export const getFeaturedProducts = async (req, res) => {
+  try {
+    let featured = await Product.find({ status: "active", isFeatured: true })
+      .populate("seller", "name avatar department year hostel")
+      .sort({ createdAt: -1 })
+      .limit(6)
+      .lean();
+
+    // If fewer than 4 items are manually featured, backfill with top active products
+    if (featured.length < 4) {
+      const featuredIds = featured.map((p) => p._id);
+      const backfill = await Product.find({
+        status: "active",
+        _id: { $nin: featuredIds },
+      })
+        .populate("seller", "name avatar department year hostel")
+        .sort({ viewsCount: -1, createdAt: -1 })
+        .limit(4 - featured.length)
+        .lean();
+
+      featured = [...featured, ...backfill];
+    }
+
+    return res.status(200).json({
+      success: true,
+      products: featured,
+    });
+  } catch (error) {
+    console.error("Get featured products error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to load featured products.",
+    });
+  }
+};
+
+// @desc    Get recently added active campus listings
+// @route   GET /api/products/recent
+// @access  Public
+export const getRecentProducts = async (req, res) => {
+  try {
+    const recent = await Product.find({ status: "active" })
+      .populate("seller", "name avatar department year hostel")
+      .sort({ createdAt: -1 })
+      .limit(8)
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      products: recent,
+    });
+  } catch (error) {
+    console.error("Get recent products error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to load recent products.",
+    });
+  }
+};
+
+// @desc    Get related product listings (same category/seller)
+// @route   GET /api/products/:id/related
+// @access  Public
+export const getRelatedProducts = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid product ID.",
+      });
+    }
+
+    const currentProduct = await Product.findById(id).select("category seller listingType");
+    if (!currentProduct) {
+      return res.status(404).json({
+        success: false,
+        message: "Product not found.",
+      });
+    }
+
+    let related = await Product.find({
+      _id: { $ne: id },
+      status: "active",
+      category: currentProduct.category,
+    })
+      .populate("seller", "name avatar department year hostel")
+      .sort({ createdAt: -1 })
+      .limit(6)
+      .lean();
+
+    // If fewer than 4 related listings found, supplement with other active campus listings
+    if (related.length < 4) {
+      const existingIds = [id, ...related.map((p) => p._id)];
+      const supplemental = await Product.find({
+        _id: { $nin: existingIds },
+        status: "active",
+      })
+        .populate("seller", "name avatar department year hostel")
+        .sort({ createdAt: -1 })
+        .limit(4 - related.length)
+        .lean();
+
+      related = [...related, ...supplemental];
+    }
+
+    return res.status(200).json({
+      success: true,
+      products: related,
+    });
+  } catch (error) {
+    console.error("Get related products error:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to load related products.",
     });
   }
 };

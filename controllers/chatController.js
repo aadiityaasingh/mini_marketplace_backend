@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import Conversation from "../models/conversation.js";
 import Message from "../models/message.js";
 import Product from "../models/product.js";
+import Notification from "../models/notification.js";
 
 const getUserId = (req) => req.user?._id ?? req.user?.id;
 
@@ -203,10 +204,12 @@ export const sendMessage = async (req, res) => {
     const io = req.app.get("io");
 
     // Deliver the message to participants in the conversation.
-    io.to(`conversation:${conversation._id.toString()}`).emit(
-      "new-message",
-      message,
-    );
+    if (io) {
+      io.to(`conversation:${conversation._id.toString()}`).emit(
+        "new-message",
+        message,
+      );
+    }
 
     // Identify the participant who should receive the notification.
     const recipientId =
@@ -228,13 +231,16 @@ export const sendMessage = async (req, res) => {
         relatedMessage: message._id,
       });
 
-      await notification.populate("sender", "name");
+      await notification.populate("sender", "name avatar");
 
       // Only the intended recipient's authenticated sockets receive it.
-      io.to(`user:${recipientId.toString()}`).emit(
-        "notification:new",
-        notification,
-      );
+      if (io) {
+        io.to(recipientId.toString()).emit("notification:new", notification);
+        io.to(`user:${recipientId.toString()}`).emit(
+          "notification:new",
+          notification,
+        );
+      }
     } catch (notificationError) {
       console.error("Create message notification error:", notificationError);
     }
@@ -295,10 +301,12 @@ export const markMessagesAsRead = async (req, res) => {
     if (result.modifiedCount > 0) {
       const io = req.app.get("io");
 
-      io.to(`conversation:${conversationId}`).emit("messages-read", {
-        conversationId,
-        readerId: String(userId),
-      });
+      if (io) {
+        io.to(`conversation:${conversationId}`).emit("messages-read", {
+          conversationId,
+          readerId: String(userId),
+        });
+      }
     }
 
     return res.status(200).json({
