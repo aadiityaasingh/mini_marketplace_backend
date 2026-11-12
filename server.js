@@ -39,17 +39,28 @@ const app = express();
 const httpServer = http.createServer(app);
 
 // CORS configuration supporting local development and production client origins
+const clientUrls = (process.env.CLIENT_URL || "")
+  .split(",")
+  .map((u) => u.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+
 const allowedOrigins = [
-  process.env.CLIENT_URL,
+  ...clientUrls,
   "http://localhost:5173",
   "http://127.0.0.1:5173",
   "http://localhost:3000",
-].filter(Boolean);
+];
+
+const isOriginAllowed = (origin) => {
+  if (!origin) return true;
+  if (allowedOrigins.includes(origin)) return true;
+  if (origin.endsWith(".vercel.app")) return true;
+  return false;
+};
 
 const corsOptions = {
   origin: (origin, callback) => {
-    // Allow non-browser requests (e.g. mobile apps, curl, server-to-server) or listed origins
-    if (!origin || allowedOrigins.includes(origin)) {
+    if (isOriginAllowed(origin)) {
       return callback(null, true);
     }
     return callback(new Error(`CORS policy violation: Origin '${origin}' is not authorized.`));
@@ -63,7 +74,12 @@ const corsOptions = {
 // Initialize Socket.IO with origin whitelist
 const io = new Server(httpServer, {
   cors: {
-    origin: allowedOrigins,
+    origin: (origin, callback) => {
+      if (isOriginAllowed(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error("Socket CORS rejected"));
+    },
     credentials: true,
     methods: ["GET", "POST", "PATCH", "DELETE"],
   },
