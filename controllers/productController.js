@@ -555,22 +555,22 @@ export const getMyProducts = async (req, res) => {
     const {
       status,
       page: pageQuery = "1",
-      limit: limitQuery = "10",
+      limit: limitQuery = "50",
     } = req.query;
 
-    const page = Number(pageQuery);
-    const limit = Number(limitQuery);
+    const page = Number(pageQuery) || 1;
+    const limit = Number(limitQuery) || 50;
 
     if (
       !Number.isInteger(page) ||
       page < 1 ||
       !Number.isInteger(limit) ||
       limit < 1 ||
-      limit > 50
+      limit > 100
     ) {
       return res.status(400).json({
         success: false,
-        message: "Page must be positive and limit must be between 1 and 50.",
+        message: "Page must be positive and limit must be between 1 and 100.",
       });
     }
 
@@ -583,11 +583,11 @@ export const getMyProducts = async (req, res) => {
       });
     }
 
-    const filter = { seller: req.user.id };
-
-    if (status) {
-      filter.status = status;
-    }
+    const sellerId = req.user?._id ?? req.user?.id;
+    const filter = {
+      seller: sellerId,
+      status: status ? status : { $ne: "removed" },
+    };
 
     const skip = (page - 1) * limit;
 
