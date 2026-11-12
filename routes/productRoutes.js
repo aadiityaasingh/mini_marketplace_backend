@@ -18,16 +18,14 @@ import { validateProductInput } from "../middleware/validationMiddleware.js";
 
 const router = express.Router();
 
-// Public catalogue discovery
+// Specific public & seller routes (must be before /:id)
 router.get("/", getAllProducts);
 router.get("/categories", getCategories);
 router.get("/featured", getFeaturedProducts);
 router.get("/recent", getRecentProducts);
+router.get("/my-products", protect, getMyProducts);
 router.get("/:id/related", getRelatedProducts);
 router.get("/:id", getProductById);
-
-// Seller personal listings
-router.get("/my-products", protect, getMyProducts);
 
 // Create a product with images & payload validation
 router.post(

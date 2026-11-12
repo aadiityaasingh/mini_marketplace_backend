@@ -22,10 +22,7 @@ router.patch("/me/avatar", protect, uploadAvatar, updateAvatar);
 router.delete("/me/avatar", protect, removeAvatar);
 router.patch("/me/password", protect, authLimiter, validateChangePassword, changePassword);
 
-// Public profile route for viewing seller details
-router.get("/:id", getPublicProfile);
-
-// Admin test route
+// Admin test route (must be before /:id)
 router.get(
   "/admin-test",
   protect,
@@ -37,5 +34,8 @@ router.get(
     });
   }
 );
+
+// Public profile route for viewing seller details
+router.get("/:id", getPublicProfile);
 
 export default router;
