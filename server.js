@@ -184,7 +184,7 @@ app.use("/api", apiLimiter);
 app.get("/api/health", (req, res) => {
   res.status(200).json({
     success: true,
-    message: "MIT Mini Market API is running smoothly",
+    message: "Campus Marketplace API is running smoothly",
     timestamp: new Date().toISOString(),
   });
 });
