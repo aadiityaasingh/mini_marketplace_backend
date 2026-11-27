@@ -22,6 +22,7 @@ import notificationRoutes from "./routes/notificationRoutes.js";
 import requestRoutes from "./routes/requestRoutes.js";
 import adminRoutes from "./routes/adminRoutes.js";
 import reportRoutes from "./routes/reportRoutes.js";
+import botRoutes from "./routes/botRoutes.js";
 
 import { sanitizeInput } from "./middleware/sanitizationMiddleware.js";
 import { apiLimiter } from "./middleware/rateLimiter.js";
@@ -200,6 +201,7 @@ app.use("/api/notifications", notificationRoutes);
 app.use("/api/requests", requestRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/reports", reportRoutes);
+app.use("/api/bot", botRoutes);
 
 // Catch 404 for unhandled routes
 app.use(notFoundHandler);

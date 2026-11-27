@@ -43,3 +43,13 @@ export const actionLimiter = rateLimit({
   legacyHeaders: false,
   handler: createRateLimitHandler("Too many requests submitted. Please wait a few minutes before trying again."),
 });
+
+// 5. Chatbot Rate Limiter
+export const botLimiter = rateLimit({
+  windowMs: 5 * 60 * 1000, // 5 minutes
+  max: 30, // 30 prompts per 5 minutes
+  standardHeaders: true,
+  legacyHeaders: false,
+  handler: createRateLimitHandler("Too many assistant requests. Please wait a moment before sending another prompt."),
+});
+
